@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -9,7 +9,8 @@ export default defineConfig({
     name: 'offline-public-assets',
     closeBundle() {
       const assets = readdirSync('dist/assets').map(asset => '/assets/' + asset);
-      const products = readdirSync('dist/products').map(asset => '/products/' + asset);
+      const products = ['products', 'fonts'].flatMap(folder => readdirSync(`dist/${folder}`, { recursive: true })
+        .filter(asset => statSync(`dist/${folder}/${asset}`).isFile()).map(asset => `/${folder}/${asset}`));
       const paths = ['/', '/index.html', '/icon.svg', ...assets, ...products];
       const version = createHash('sha256');
       for (const path of paths.slice(1)) version.update(readFileSync('dist' + path));

@@ -13,7 +13,7 @@ const catalog = { products, feePaise, stock: { 'WH-02': stock }, expiresAt: 0 };
 test('search tokenizes brand, category and ingredients, and tolerates a typo', () => {
   const index = indexProducts(products);
   assert.deepEqual(searchProducts(index, 'pregnacy').map(item => item.id), ['pregnancy-test']);
-  assert.deepEqual(searchProducts(index, 'little meadow milk').map(item => item.id), ['milk', 'butter']);
+  assert.deepEqual(searchProducts(index, 'amul milk').map(item => item.id), ['milk', 'butter']);
   assert.deepEqual(searchProducts(index, '', { category: 'snacks', ingredient: 'potato', maxPaise: 5000 }).map(item => item.id), ['classic-chips']);
 });
 

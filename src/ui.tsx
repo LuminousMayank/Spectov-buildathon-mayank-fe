@@ -30,12 +30,12 @@ export function Icon({ name, size = 20 }: { name: keyof typeof icons; size?: num
 export const money = (paise: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR',
   maximumFractionDigits: paise % 100 ? 2 : 0 }).format(paise / 100);
 export function ProductImage({ image, className }: { image: string; className?: string }) {
-  return <img className={className} src={`/products/${image}.webp`} alt="" width="300" height="300" />;
+  return <img className={className} src={`/products/${image}.webp`} loading="lazy" alt="" width="300" height="300" />;
 }
 export function CategoryRail({ choose, current }: { current?: Category; choose: (category: Category) => void }) {
-  return <div className="category-rail">{categories.map(([key, name, image, color]) =>
+  return <div className="category-rail">{categories.map(([key, name, image]) =>
     <button className={current === key ? 'category selected' : 'category'} key={key} onClick={() => choose(key)}>
-      <span className="category-image" style={{ backgroundColor: color }}><ProductImage image={image}/></span><span>{name}</span>
+      <span className="category-image" ><ProductImage image={image}/></span><span>{name}</span>
     </button>)}</div>;
 }
 export function Quantity({ count, limit, change, label }: {

@@ -14,17 +14,23 @@ import type { Address, Area, Basket, Catalog, Coverage, Preferences } from './lo
 import { AddressPanel, BasketPanel, OrderPanel, PrivacyInspector, ReviewPanel } from './panels.tsx';
 import { readLocal, readSession, writeLocal, writeSession } from './storage.ts';
 import { CategoryRail, Heading, Icon, Modal, money, ProductImage, Products, Quantity } from './ui.tsx';
+import { About, Brand } from './about.tsx';
 import './style.css';
 
-type Page = 'home' | 'categories' | 'basket' | 'delivery' | 'review' | 'orders' | 'privacy';
+type Page = 'about' | 'home' | 'categories' | 'basket' | 'delivery' | 'review' | 'orders' | 'privacy';
 type SavedOrder = { requestId: string; orderRef: string; basket: Basket; totalPaise: number };
 type Model = { weights: number[]; modelVersion: number; roundId: string; expiresAt: number; count: number; lastCount: number; minimum: number };
+const pages: Page[] = ['about', 'home', 'categories', 'basket', 'delivery', 'review', 'orders', 'privacy'];
+function pageFromHash(): Page {
+  const value = window.location.hash.slice(1) as Page;
+  return pages.includes(value) ? value : 'about';
+}
 const zero = Array<number>(dimensions).fill(0);
 const fallbackStock: Record<string, number> = {};
 
 function App() {
   const [active, setActive] = useState(() => readSession<ActiveOrder | undefined>('active-quick-order', undefined));
-  const [page, setPage] = useState<Page>(() => active ? active.reservation ? 'orders' : 'review' : 'home');
+  const [page, setPage] = useState<Page>(() => active ? active.reservation ? 'orders' : 'review' : pageFromHash());
   const [catalog, setCatalog] = useState<Catalog>();
   const [coverage, setCoverage] = useState<Coverage>();
   const [areaPin, setAreaPin] = useState(() => readSession('quick-area', '560034'));
@@ -64,7 +70,7 @@ function App() {
     setLoading(false);
   }, [log]);
   useEffect(() => {
-    void load();
+    void load(true);
     void readLocal<Preferences>('profile').then(async value => {
       if (!value) return;
       setProfile(value);
@@ -101,7 +107,14 @@ function App() {
     });
   }, [profile.enabled, profile.learning, online, log]);
 
+  useEffect(() => {
+    const navigate = () => setPage(pageFromHash());
+    window.addEventListener('popstate', navigate);
+    return () => window.removeEventListener('popstate', navigate);
+  }, []);
+
   function go(next: Page, preserveMessage = false) {
+    window.history.pushState(null, '', `#${next}`);
     setPage(next);
     if (!preserveMessage) setMessage('');
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -348,15 +361,18 @@ function App() {
   const sharedModelLabel = model ? `Shared model v${model.modelVersion}` : 'Shared model is off';
   const productProps = { quantity: basket, stock, change,
     view: (item: Product) => { setDetail(item); } };
+  if (page === 'about') return <About shop={() => { setQuery(''); setCategory(undefined); go('home'); }} privacy={() => go('privacy')}/>;
   return <>
+    <a className="skip-link" href="#main">Skip to content</a>
+    <div className="demo-strip">THE DATASHADOW DEMO <span>·</span> Real products. Sample prices. Simulated delivery.</div>
     <header className="site-header">
       <div className="shell topbar">
-        <button className="brand" onClick={() => { setQuery(''); setCategory(undefined); go('home'); }}><span className="brand-mark"><Icon name="leaf" size={22}/></span>data<span>shadow</span></button>
+        <Brand home={() => go('about')}/>
         <button className="delivery-button" onClick={() => setChooseLocation(true)}>
           <span className="location-glyph"><Icon name="pin" size={20}/></span>
           <span><strong>{area?.name ?? 'Delivery area'}</strong><small>{hub ? `Est. ${hub.eta.join('–')} min · Fictional service` : 'Choose your area'}</small></span><Icon name="chevron" size={17}/>
         </button>
-        <nav className="desktop-nav" aria-label="Main"><button onClick={() => { setCategory(undefined); go('categories'); }}>Categories</button>
+        <nav className="desktop-nav" aria-label="Main"><button onClick={() => go('about')}>About</button><button onClick={() => { setCategory(undefined); go('categories'); }}>Categories</button>
           <button onClick={() => go('orders')}>Orders</button><button onClick={() => go('privacy')}><Icon name="shield" size={18}/> Privacy</button></nav>
         <button className="primary cart-top" onClick={() => go('basket')}><Icon name="bag" size={18}/> <span>{count ? `${count} in basket` : 'Basket'}</span></button>
       </div>
@@ -378,16 +394,18 @@ function App() {
       {!online && <div className="notice offline" role="status"><Icon name="wifi"/> Offline · Browse saved products and prepare your basket. Checkout waits for a connection.</div>}
       {message && <div className="notice feedback" role="status"><span>{message}</span>
         <button className="icon-button" aria-label="Dismiss message" onClick={() => setMessage('')}><Icon name="close" size={16}/></button></div>}
-      {page === 'home' && !searched && <section className="hero">
-        <div className="hero-copy"><h1>Your purchases.<br/>Your business.</h1>
-          <p>Everyday essentials without unnecessary data sharing.</p><button className="hero-cta" onClick={() => go('categories')}>Explore the aisles <Icon name="arrow" size={17}/></button></div>
-        <div className="hero-art" aria-hidden="true"><div className="plate"/><ProductImage className="art-banana" image="banana"/>
-          <ProductImage className="art-avocado" image="avocado"/><ProductImage className="art-juice" image="juice"/><ProductImage className="art-tomato" image="tomato"/></div>
-      </section>}
+      {page === 'home' && !searched && <>
+        <section className="hero shop-hero">
+          <img className="shop-hero-photo" src="/products/grocery-hero.webp" alt="Fresh groceries in a canvas tote"/>
+          <div className="hero-copy"><p className="eyebrow">YOUR EVERYDAY, BETTER.</p><h1>A full basket.<br/>A smaller footprint.</h1>
+            <p>All the essentials. Only the data that’s essential.</p><button className="hero-cta" onClick={() => { setCategory(undefined); go('categories'); }}>Shop the essentials</button></div>
+        </section>
+        <button className="about-banner" onClick={() => go('about')}><Icon name="shield" size={22}/><span><strong>Your purchases. Your business.</strong><small>Meet DataShadow. See why we built a more private way to shop.</small></span><span className="banner-link">About us</span></button>
+      </>}
       {(page === 'home' || page === 'categories') && <>
         {!query && <section className="section"><Heading title="Shop by category" action={category
           ? <button className="text-button" onClick={() => setCategory(undefined)}>All products</button>
-          : <button className="text-button" onClick={openLearning}>Recommendations <Icon name="arrow" size={15}/></button>}/>
+          : <button className="text-button" onClick={openLearning}>Recommendations</button>}/>
           <CategoryRail choose={chooseCategory} current={category}/></section>}
         {loading && <p className="empty">Loading the public catalogue…</p>}
         {!loading && !catalog && <div className="empty"><h2>Catalogue unavailable</h2><p>Connect once to save the public catalogue to this device.</p>
@@ -397,11 +415,11 @@ function App() {
             subtitle={`${search.length} ${search.length === 1 ? 'product' : 'products'} · Filtered on this device`}/>
           {search.length ? <Products items={search} {...productProps}/> : <div className="empty"><h2>No matches</h2><p>Try a different search or clear filters.</p></div>}</section>}
         {catalog && page === 'home' && !searched && <>
-          <section className="section"><Heading title="Everyday essentials" action={<button className="text-button" onClick={() => go('categories')}>See all <Icon name="arrow" size={16}/></button>}/>
+          <section className="section"><Heading title="Everyday essentials" action={<button className="text-button" onClick={() => go('categories')}>See all</button>}/>
             <Products items={popular.slice(0, 6)} {...productProps}/></section>
           <section className="section"><Heading title={profile.enabled ? 'Recommended for you' : 'Popular products'}
             subtitle={profile.enabled ? `Ranked on this device from eligible purchases and favourites. ${sharedModelLabel}.` : 'Turn on recommendations to learn from eligible purchases on this device.'}
-            action={<button className="text-button" onClick={openLearning}>Recommendation settings <Icon name="arrow" size={16}/></button>}/>
+            action={<button className="text-button" onClick={openLearning}>Recommendation settings</button>}/>
             <Products items={(profile.enabled ? recommended : recommended.filter(product => !popular.slice(0, 6).includes(product))).slice(0, 6)} {...productProps}/></section>
           {profile.enabled && profile.retainedOrders && saved.length > 0 && <section className="section">
             <Heading title="Previously purchased" subtitle="From your saved orders on this device."/>
@@ -497,6 +515,7 @@ function App() {
       </section>}
     </main>
 
+    <footer className="shell shop-footer"><span>DataShadow · A buildathon demo</span><button className="text-button" onClick={() => go('about')}>About DataShadow</button><span>Product brands are shown for demonstration.</span></footer>
     <nav className="mobile-nav" aria-label="Mobile navigation">
       {([['home','home','Home'], ['categories','grid','Categories'], ['basket','bag',count ? `Basket (${count})` : 'Basket'],
         ['orders','receipt','Orders'], ['privacy','shield','Privacy']] as const).map(([path, icon, label]) =>
@@ -522,6 +541,6 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App/>);
-if ('serviceWorker' in navigator) {
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
 }

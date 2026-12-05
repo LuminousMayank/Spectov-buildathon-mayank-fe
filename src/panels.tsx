@@ -55,7 +55,7 @@ export function BasketPanel({ basket, catalog, stock, preferences, change, logOp
       <div><span>Items</span><strong>{money(total - catalog.feePaise)}</strong></div>
       <div><span>Delivery fee</span><strong>{money(catalog.feePaise)}</strong></div>
       <div className="total"><span>Estimated total</span><strong>{money(total)}</strong></div>
-      <button className="primary wide" onClick={next}>Continue to delivery <Icon name="arrow"/></button>
+      <button className="primary wide" onClick={next}>Continue to delivery</button>
     </div>
   </div>;
 }
@@ -106,7 +106,7 @@ export function AddressPanel({ coverage, address, area, updateAddress, select, o
         placeholder="42 Fictional Lantern Lane" /></label>
       <div className="fields"><label>City <input value={address.city} onChange={e => updateAddress({ ...address, city: e.target.value })} placeholder="Demo City"/></label>
         <label>PIN code <input value={address.pin} inputMode="numeric" maxLength={6} onChange={e => updateAddress({ ...address, pin: e.target.value })} placeholder="560034"/></label></div>
-      <button className="primary wide" onClick={review}>Review what’s shared <Icon name="arrow"/></button>
+      <button className="primary wide" onClick={review}>Review what’s shared</button>
     </section>
   </div>;
 }
