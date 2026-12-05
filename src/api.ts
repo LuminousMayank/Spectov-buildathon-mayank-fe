@@ -4,8 +4,12 @@ import { disclosureTransport } from './shared/disclosure-transport.ts';
 import { decideExecution, policyVersion, receiptHeader } from './shared/execution-policy.ts';
 import { readLocal, writeLocal } from './storage.ts';
 
-export const origins = { warehouse: 'http://127.0.0.1:4191', courier: 'http://127.0.0.1:4192',
-  payment: 'http://127.0.0.1:4193', learning: 'http://127.0.0.1:4195' } satisfies Record<Recipient, string>;
+export const origins = {
+  warehouse: import.meta.env.VITE_WAREHOUSE_ORIGIN || 'http://127.0.0.1:4191',
+  courier: import.meta.env.VITE_COURIER_ORIGIN || 'http://127.0.0.1:4192',
+  payment: import.meta.env.VITE_PAYMENT_ORIGIN || 'http://127.0.0.1:4193',
+  learning: import.meta.env.VITE_LEARNING_ORIGIN || 'http://127.0.0.1:4195',
+} satisfies Record<Recipient, string>;
 const transport = disclosureTransport(origins);
 export type Event = { operation: string; state: string; reason: string; recipient?: Recipient; fields?: string[];
   approved?: readonly string[]; status?: number; receipt?: string; version: number };

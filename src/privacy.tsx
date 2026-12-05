@@ -48,7 +48,6 @@ export function PrivacySettings({ dark, changeTheme, profile, ready, update, ord
       <Toggle label="Help improve recommendations" description="Help improve product suggestions for everyone without uploading your raw shopping history."
         checked={profile.enabled && profile.learning} disabled={!ready || !profile.enabled} change={learning => update({ ...profile, learning })}/>
       {!profile.enabled && <p className="setting-hint">Turn on personalization first to choose whether to help.</p>}
-      <p className="setting-hint">A small model update can still indirectly reveal information about training activity. You approve each contribution.</p>
       <details className="sharing-disclosure"><summary>Learn more about what’s shared</summary>
         <p>Your device prepares a small model update from eligible preferences. Your searches, itemized shopping history, and delivery details are not included.</p>
         <p>You can prepare the update locally and inspect what will be sent before sharing.</p>

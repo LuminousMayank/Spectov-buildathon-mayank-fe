@@ -302,7 +302,7 @@ details>p,details>label,details>.actions,details>.chips{margin-top:10px}
   .campaign-copy .eyebrow{font-size:.62rem;letter-spacing:.045em;margin-bottom:8px}
   .campaign-copy h1{font-size:clamp(29px,7.7vw,48px);line-height:1}
   .campaign-copy>p:not(.eyebrow){font-size:.78rem;margin-top:9px;line-height:1.37}
-  .campaign-actions{margin-top:10px;gap:0;font-size:.73rem}
+  .campaign-actions{margin-top:10px;gap:6px 14px;font-size:.73rem}
   .campaign-actions .primary{min-height:41px;padding:7px 9px}
   .campaign-actions .text-button{min-height:34px}
   .campaign-circle{width:130%;right:-25%;top:18%;aspect-ratio:1}
