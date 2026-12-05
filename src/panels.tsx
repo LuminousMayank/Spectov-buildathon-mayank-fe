@@ -149,6 +149,39 @@ export function ReviewPanel({ order, catalog, hub, busy, online, confirm, edit }
   </div>;
 }
 
+const paymentMethods = [
+  { id: 'upi', label: 'UPI', detail: 'Scan a QR code' },
+  { id: 'card', label: 'Credit or debit card', detail: 'Use a demo card' },
+  { id: 'bank', label: 'Net banking', detail: 'Use a demo bank' },
+] as const;
+
+function PaymentOptions({ total, disabled, busy, confirm }: {
+  total: number; disabled: boolean; busy: boolean; confirm: () => void;
+}) {
+  const [method, setMethod] = useState<(typeof paymentMethods)[number]['id']>();
+  return <>
+    <fieldset className="payment-methods" disabled={disabled}>
+      <legend>Choose a payment method</legend>
+      {paymentMethods.map(({ id, label, detail }) => <label key={id} className="payment-method">
+        <input type="radio" name="payment-method" value={id} checked={method === id} onChange={() => setMethod(id)}/>
+        <span><strong>{label}</strong><small>{detail}</small></span>
+      </label>)}
+    </fieldset>
+    {method === 'upi' && <section className="payment-preview" aria-labelledby="upi-instructions">
+      <img src="/demo-upi-qr.png" width="144" height="144" alt="Scannable DataShadow demo QR code"/>
+      <div><h3 id="upi-instructions">Scan the demo QR code</h3>
+        <p>Scan with your phone camera, then choose Confirm payment below to simulate authorization.</p>
+        <strong>{money(total)}</strong>
+      </div>
+    </section>}
+    {method === 'card' && <p className="notice">Demo card ending in 4242 · {money(total)}. No card details are needed.</p>}
+    {method === 'bank' && <p className="notice">Demo bank account · {money(total)}. No bank sign-in is needed.</p>}
+    <button type="button" className="primary wide" disabled={disabled || !method} onClick={confirm}>
+      {busy ? 'Confirming payment…' : `Confirm payment · ${money(total)}`}
+    </button>
+  </>;
+}
+
 export function OrderPanel({ order, catalog, busy, online, startPayment, submitDelivery, refresh, cancel, advance, shop }: {
   order: ActiveOrder; catalog: Catalog; busy: boolean; online: boolean; startPayment: () => void;
   submitDelivery: () => void; refresh: () => void; cancel: () => void; shop: () => void; advance: (token: string) => void;
@@ -177,9 +210,9 @@ export function OrderPanel({ order, catalog, busy, online, startPayment, submitD
     <section className="card"><h3>Delivery</h3><p>{order.address.addressLine ? <>{order.address.addressLine}<br/>{order.address.city} {order.address.pin}</>
       : 'Destination removed from this order view.'}</p><h3>Payment</h3>
       <p>{current.paymentRef ? 'Verified simulated payment' : 'Awaiting simulated payment'}</p></section></div>
-    {current.state === 'reserved' && <div className="card stack"><Heading title="Simulated payment" subtitle="The payment service receives the amount and authorization details. Your itemized basket stays out of the payment request."/>
+    {current.state === 'reserved' && <div className="card stack"><Heading title="Simulated payment" subtitle="No money moves. The payment service receives the amount and signed authorization details."/>
       {current.totalPaise !== order.reviewedTotal && <p className="notice">The warehouse confirmed a new total. Review it above before authorizing.</p>}
-      <button className="primary wide" disabled={!online || busy || !current.payment} onClick={startPayment}>Authorize simulated payment · {money(current.totalPaise)}</button>
+      <PaymentOptions key={current.orderRef} total={current.totalPaise} disabled={!online || busy || !current.payment} busy={busy} confirm={startPayment}/>
       <button className="text-button" disabled={!online || busy} onClick={cancel}>Cancel reservation</button>
     </div>}
     {current.state === 'paid' && !addressComplete && <div className="card stack"><p>Confirm the address shown above to send it directly to the courier.</p>

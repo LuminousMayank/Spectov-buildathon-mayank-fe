@@ -440,3 +440,14 @@ details>p,details>label,details>.actions,details>.chips{margin-top:10px}
 .advanced-inspector{scroll-margin-top:18px}
 .setting-hint,.privacy-status p{color:var(--muted)}
 .privacy-section>h2{margin-bottom:10px}
+
+.payment-methods{display:grid;gap:8px;margin:0;padding:0;border:0;min-width:0}
+.payment-methods legend{margin-bottom:8px;font-weight:700}
+.payment-method{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.payment-method:has(input:checked){border-color:var(--accent);background:var(--promotional)}
+.payment-method input[type=radio]{width:18px;height:18px;margin:0;flex:0 0 auto;accent-color:var(--accent)}
+.payment-method small{display:block;font-size:.8rem}
+.payment-preview{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px;border:1px solid var(--border);border-radius:10px}
+.payment-preview img{display:block;max-width:100%;height:auto;image-rendering:pixelated}
+.payment-preview div{flex:1 1 190px}
+.payment-preview p{margin:.4rem 0}

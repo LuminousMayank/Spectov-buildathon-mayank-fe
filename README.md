@@ -37,7 +37,7 @@ flowchart LR
 1. Add an item to **Basket**, continue to delivery, and choose **Koramangala (560034)**.
 2. Open **Extract an address from a note → Use fictional note → Extract on this device**. Review the proposed street, city, and PIN.
 3. Select **Review what’s shared**. Expand **Fields shared** on each card to see what the recipient receives.
-4. Continue with the order, authorize simulated payment, and authorize the delivery address.
+4. Continue with the order, select a demo payment method, choose **Confirm payment**, and authorize the delivery address. UPI shows a scannable demo QR. Card and net banking use sample payment details.
 5. Open **Orders**. Fictional fulfilment normally completes in about 40 seconds. Once delivery is confirmed, the address is removed from the order view.
 
 Use the built-in fictional note. Checkout simulates payment and fulfilment.
