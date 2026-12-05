@@ -1,8 +1,17 @@
-# Frontend readme assets
+# DataShadow frontend documentation
 
-- [Desktop storefront](images/storefront.webp)
-- [Mobile storefront](images/mobile.webp)
-- [Checkout privacy review](images/disclosure-review.webp)
-- [Local imagery provenance](assets.md)
+- [Live storefront](https://storefront-production-cdc6517a.up.railway.app/)
+- [Checkout walkthrough](../README.md#try-a-private-checkout)
+- [Browser-to-service data flow](../README.md#how-data-travels)
+- [Product imagery and typography credits](assets.md)
 
-The [root README](../README.md) includes the browser data-flow diagram and setup instructions.
+<details>
+<summary>Earlier storefront screenshots</summary>
+
+These images document the prior, green storefront design.
+
+| Desktop | Mobile | Checkout review |
+| --- | --- | --- |
+| ![Earlier desktop storefront](images/storefront.webp) | ![Earlier mobile storefront](images/mobile.webp) | ![Earlier checkout review](images/disclosure-review.webp) |
+
+</details>

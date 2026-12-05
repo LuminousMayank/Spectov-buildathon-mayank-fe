@@ -1,35 +1,79 @@
-# DataShadow Quick Commerce — Frontend
+<div align="center">
+  <img src="public/icon.svg" width="64" height="64" alt="DataShadow">
+  <h1>DataShadow</h1>
+  <p><strong>Some things are just personal.</strong></p>
+  <p>Account-free grocery shopping with private search, on-device recommendations, and a checkout that shows who gets what.</p>
+  <p><a href="https://storefront-production-cdc6517a.up.railway.app/"><strong>Open the live store ↗</strong></a> · <a href="#try-a-private-checkout">Try a checkout</a> · <a href="https://github.com/LuminousMayank/Spectov-buildathon-mayank-be">Backend repository</a></p>
+  <p>
+    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/pads.webp" width="135" alt="Period pads"></a>
+    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/wash.webp" width="135" alt="Body wash"></a>
+    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/avocado.webp" width="135" alt="Fresh avocados"></a>
+  </p>
+</div>
 
-**Your purchases. Your business.** A mobile-first grocery storefront that runs search, warehouse selection, basket optimization, address extraction and recommendations on the shopper's device.
+Built for SpectoV’s **DataShadow Web** challenge, the storefront keeps searches, budget comparisons, delivery-note extraction, and recommendations in the browser. When you place an order, the warehouse, payment service, and courier each get the fields needed for their part.
 
-[Open the live DataShadow storefront](https://storefront-production-cdc6517a.up.railway.app/) · [Companion backend](https://github.com/LuminousMayank/Spectov-buildathon-mayank-be)
+## Explore the store
 
-## What runs where
+| Open | What to try |
+| --- | --- |
+| [**Storefront**](https://storefront-production-cdc6517a.up.railway.app/#home) | Browse personal care and everyday essentials. Search locally, add items to **Basket**, and compare substitutions against a private budget. |
+| [**Orders**](https://storefront-production-cdc6517a.up.railway.app/#orders) | After checkout, follow the fictional parcel from packing to delivery. Expand **See what was shared** for the order’s disclosure receipts. |
+| [**Privacy Centre**](https://storefront-production-cdc6517a.up.railway.app/#privacy) | Choose favourites, enable on-device recommendations, or manage saved data. Sharing a model update is a separate opt-in and requires approval for each contribution. |
+
+## Try a private checkout
+
+1. Add an item to **Basket**, continue to delivery, and choose **Koramangala (560034)**.
+2. Open **Extract an address from a note → Use fictional note → Extract on this device**. Review the proposed street, city, and PIN.
+3. Select **Review what’s shared**. Expand **Fields shared** on each card to see what the recipient receives.
+4. Continue with the order, authorize simulated payment, and authorize the delivery address.
+5. Open **Orders**. Fictional fulfilment normally completes in about 40 seconds. Once delivery is confirmed, the address is removed from the order view.
+
+Use the built-in fictional note. Checkout simulates payment and fulfilment.
+
+<details>
+<summary><strong>Follow the actual requests in Chrome DevTools</strong></summary>
+
+Open **Network → Fetch/XHR**, enable **Preserve log**, and clear the log after the catalogue loads. Search or extract the fictional note first. Then inspect each checkout request’s **Request URL** and **Payload**.
+
+| Recipient | Fields to look for |
+| --- | --- |
+| Warehouse | Item IDs, quantities, dispatch hub, and request ID. |
+| Simulated payment | Amount, currency, and signed intent details. |
+| Courier | Confirmed street, city, and PIN. |
+| Learning, optional | A bounded numerical model update following separate approval. |
+
+The dispatch hub conveys an approximate delivery area. The original note, search terms, budget, email, and phone stay in the browser during this checkout.
+
+</details>
+
+## How data travels
 
 ```mermaid
-flowchart TD
-    A["Account-free storefront"] --> B["On-device search, warehouse selection and basket optimization"]
-    A --> D["Optional device-local profile and model training"]
-    B --> R["Review the fields each recipient needs"]
-    R --> W["Warehouse · confirmed items"]
-    R --> P["Payment · amount and signed intent"]
-    R --> C["Courier · confirmed destination"]
-    W --> O["Browser reconstructs the order"]
+flowchart LR
+    A["Browse and search"] --> B["Browser checks coverage and extracts the address"]
+    B --> R["Shopper reviews fields"]
+    R -->|Items and hub| W["Warehouse"]
+    R -->|Amount and intent| P["Simulated payment"]
+    R -->|Confirmed destination| C["Courier"]
+    W --> O["Order timeline and disclosure receipts"]
     P --> O
     C --> O
-    D -->|"Explicit opt-in and approval"| L["Learning · bounded numerical update"]
-    O --> T["Live timeline and local disclosure receipts"]
+    A --> D["Optional local recommendations"]
+    D -->|Separate approval| L["Learning service"]
 ```
 
-## Current storefront
+<details>
+<summary><strong>Try the offline experience</strong></summary>
 
-The home page leads with personal care and everyday essentials. Search and filter the catalogue locally, add items to **Basket**, and optionally compare substitutions against a private budget. **Orders** shows the fictional fulfilment timeline and **See what was shared**. **Privacy** manages local personalization, saved data, and the separate opt-in for model contributions.
+Open the built storefront online once so it can cache the app and public catalogue. In Chrome DevTools, switch **Network** to **Offline**, reload, and try a search or update your basket. The browser can use cached public data. Reservation, payment, and delivery wait for a connection.
 
-For the hosted demo, choose **Koramangala (560034)** and use **Extract an address from a note → Use fictional note → Extract on this device**. Review what each recipient receives, authorize simulated payment, and confirm delivery. Real payment and fulfilment are outside this demo.
+</details>
 
-## Run locally
+<details>
+<summary><strong>Run locally and verify</strong></summary>
 
-Requires Node.js 24. Start the companion backend on ports `4191`, `4192`, `4193`, and `4195`, then run:
+Use Node.js 24. Start the companion backend on ports 4191, 4192, 4193, and 4195. Run these commands in the frontend repository.
 
 ```sh
 npm ci
@@ -37,28 +81,26 @@ npm run build
 npm run preview
 ```
 
-Open [DataShadow on localhost](http://127.0.0.1:5195/). Stop any prior app on port 5195 first. Use `npm run dev` for editing with Vite. Use the built preview for the service worker and full offline verification.
-
-1. Add products to the basket and optionally compare alternatives against a device-local budget.
-2. Use the fictional delivery note, inspect the proposed address, and review what each service receives.
-3. Reserve stock, authorize simulated payment, then confirm the courier address. Keep **Orders** open to watch packing, collection, dispatch and delivery in about 40 seconds.
-4. Open **Privacy** for **Your shopping. Your rules.** Turn on **Personalize my shopping** to get **Picked for you** suggestions on this device. **Help improve recommendations** is a separate, optional choice, off by default. Prepare a contribution locally and approve sharing separately. Expand **Advanced Privacy Inspector** to inspect the real model, numerical update, aggregation state, and disclosure receipts. Manage searches, recommendation resets, saved orders, and profile deletion in the settings list.
-
-## Verify
+Open [localhost:5195](http://127.0.0.1:5195/). Use Vite’s development server for editing and the built preview for service-worker and offline checks.
 
 ```sh
+npm run dev
 npm run typecheck
 npm test
 npm run test:coverage
-npm run build
 ```
 
-The coverage command gates at 95% line coverage for TypeScript modules loaded by the test suite. It reports branch and function coverage separately. React screens, browser storage, and live network behavior need browser checks.
+The coverage command enforces 95% line coverage for TypeScript modules loaded by the test suite. React screens, browser storage, and hosted network behavior need browser checks.
 
-## Hosted deployment
+</details>
 
-The live build uses Railway for the storefront and the four HTTPS recipient origins. The Docker image serves the Vite build on port 8080. Provide `VITE_WAREHOUSE_ORIGIN`, `VITE_COURIER_ORIGIN`, `VITE_PAYMENT_ORIGIN`, and `VITE_LEARNING_ORIGIN` as distinct HTTPS origins at build time. A Netlify configuration is also included for static hosting. The backend must allow the exact storefront origin.
+<details>
+<summary><strong>Deployment and configuration</strong></summary>
 
-After the public catalogue and built assets are cached, disconnect and reload to verify offline browsing and private search. Inventory reservation, payment and shipping wait for a connection. Product photography is bundled locally.
+The live storefront and four APIs run on Railway. The Docker image serves the Vite build on port 8080. Set <code>VITE_WAREHOUSE_ORIGIN</code>, <code>VITE_COURIER_ORIGIN</code>, <code>VITE_PAYMENT_ORIGIN</code>, and <code>VITE_LEARNING_ORIGIN</code> to distinct HTTPS origins at build time. Configure the backend to allow the exact storefront origin.
 
-- [Imagery provenance](docs/assets.md)
+The repo also includes <code>netlify.toml</code> for static hosting. The recipient APIs run separately.
+
+</details>
+
+[Product imagery and typography credits](docs/assets.md) · [Documentation index](docs/README.md)
