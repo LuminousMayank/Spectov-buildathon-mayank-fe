@@ -1,23 +1,34 @@
 <div align="center">
   <img src="public/icon.svg" width="64" height="64" alt="DataShadow">
   <h1>DataShadow</h1>
-  <p><strong>Some things are just personal.</strong></p>
-  <p>Account-free grocery shopping with private search, on-device recommendations, and a checkout that shows who gets what.</p>
-  <p><a href="https://storefront-production-cdc6517a.up.railway.app/"><strong>Open the live store ↗</strong></a> · <a href="#try-a-private-checkout">Try a checkout</a> · <a href="https://github.com/LuminousMayank/Spectov-buildathon-mayank-be">Backend repository</a></p>
-  <p>
-    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/pads.webp" width="135" alt="Period pads"></a>
-    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/wash.webp" width="135" alt="Body wash"></a>
-    <a href="https://storefront-production-cdc6517a.up.railway.app/"><img src="public/products/avocado.webp" width="135" alt="Fresh avocados"></a>
-  </p>
+  <p><strong>Browser-first privacy for online ordering</strong></p>
+  <p>Local processing and selective disclosure across independent checkout services.</p>
+  <p><a href="https://storefront-production-cdc6517a.up.railway.app/"><strong>Open the live demo ↗</strong></a> · <a href="#try-a-private-checkout">Try a checkout</a> · <a href="https://github.com/LuminousMayank/Spectov-buildathon-mayank-be">Backend repository</a></p>
 </div>
 
 Built for SpectoV’s **DataShadow Web** challenge, the storefront keeps searches, budget comparisons, delivery-note extraction, and recommendations in the browser. When you place an order, the warehouse, payment service, and courier each get the fields needed for their part.
 
-## Explore the store
+## How data travels
+
+```mermaid
+flowchart LR
+    A["Browse and search"] --> B["Browser checks coverage and extracts the address"]
+    B --> R["Shopper reviews fields"]
+    R -->|Items and hub| W["Warehouse"]
+    R -->|Amount and intent| P["Simulated payment"]
+    R -->|Confirmed destination| C["Courier"]
+    W --> O["Order timeline and disclosure receipts"]
+    P --> O
+    C --> O
+    A --> D["Optional local recommendations"]
+    D -->|Separate approval| L["Learning service"]
+```
+
+## What the demo demonstrates
 
 | Open | What to try |
 | --- | --- |
-| [**Storefront**](https://storefront-production-cdc6517a.up.railway.app/#home) | Browse personal care and everyday essentials. Search locally, add items to **Basket**, and compare substitutions against a private budget. |
+| [**Storefront**](https://storefront-production-cdc6517a.up.railway.app/#home) | Search the catalogue and compare basket substitutions against a private budget. Both operations run in the browser. |
 | [**Orders**](https://storefront-production-cdc6517a.up.railway.app/#orders) | After checkout, follow the fictional parcel from packing to delivery. Expand **See what was shared** for the order’s disclosure receipts. |
 | [**Privacy Centre**](https://storefront-production-cdc6517a.up.railway.app/#privacy) | Choose favourites, enable on-device recommendations, or manage saved data. Sharing a model update is a separate opt-in and requires approval for each contribution. |
 
@@ -46,22 +57,6 @@ Open **Network → Fetch/XHR**, enable **Preserve log**, and clear the log after
 The dispatch hub conveys an approximate delivery area. The original note, search terms, budget, email, and phone stay in the browser during this checkout.
 
 </details>
-
-## How data travels
-
-```mermaid
-flowchart LR
-    A["Browse and search"] --> B["Browser checks coverage and extracts the address"]
-    B --> R["Shopper reviews fields"]
-    R -->|Items and hub| W["Warehouse"]
-    R -->|Amount and intent| P["Simulated payment"]
-    R -->|Confirmed destination| C["Courier"]
-    W --> O["Order timeline and disclosure receipts"]
-    P --> O
-    C --> O
-    A --> D["Optional local recommendations"]
-    D -->|Separate approval| L["Learning service"]
-```
 
 <details>
 <summary><strong>Try the offline experience</strong></summary>
