@@ -3,8 +3,16 @@
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#17191c">
-    <meta name="description" content="Account-free grocery shopping. Your purchases. Your business.">
+    <meta name="theme-color" content="#FFF9F5">
+    <script>
+      try {
+        if (localStorage.getItem('datashadow-theme') === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          document.querySelector('meta[name="theme-color"]').content = '#17151F';
+        }
+      } catch {}
+    </script>
+    <meta name="description" content="Personal essentials and everyday groceries without a permanent account. Your purchases. Your business.">
     <link rel="icon" type="image/svg+xml" href="/icon.svg">
     <title>DataShadow — Groceries, with privacy built in</title>
   </head>

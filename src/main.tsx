@@ -9,12 +9,17 @@ import type { Event } from './api.ts';
 import { addressCourier, authorize, messageFor, reserve, tracking, withReceipt } from './checkout.ts';
 import type { ActiveOrder } from './checkout.ts';
 import { allowedPreference, eligibleWarehouses, emptyAddress, freshPreferences, indexProducts, localExamples,
-  recommend, searchProducts, totalFor, train } from './local.ts';
+  searchProducts, totalFor, train } from './local.ts';
 import type { Address, Area, Basket, Catalog, Coverage, Preferences } from './local.ts';
 import { AddressPanel, BasketPanel, OrderPanel, PrivacyInspector, ReviewPanel } from './panels.tsx';
 import { readLocal, readSession, writeLocal, writeSession } from './storage.ts';
 import { CategoryRail, Heading, Icon, Modal, money, ProductImage, Products, Quantity } from './ui.tsx';
 import { About, Brand } from './about.tsx';
+import { PrivacySettings } from './privacy.tsx';
+import { shopRecommendations } from './recommendations.ts';
+import { MoreCampaigns, PersonalCampaign } from './storefront.tsx';
+import { applyTheme } from './theme.ts';
+import type { Theme } from './theme.ts';
 import './style.css';
 
 type Page = 'about' | 'home' | 'categories' | 'basket' | 'delivery' | 'review' | 'orders' | 'privacy';
@@ -23,7 +28,8 @@ type Model = { weights: number[]; modelVersion: number; roundId: string; expires
 const pages: Page[] = ['about', 'home', 'categories', 'basket', 'delivery', 'review', 'orders', 'privacy'];
 function pageFromHash(): Page {
   const value = window.location.hash.slice(1) as Page;
-  return pages.includes(value) ? value : 'about';
+  if (['the-difference', 'how-it-works', 'about-main'].includes(value)) return 'about';
+  return pages.includes(value) ? value : 'home';
 }
 const zero = Array<number>(dimensions).fill(0);
 const fallbackStock: Record<string, number> = {};
@@ -37,6 +43,12 @@ function App() {
   const [basket, setBasket] = useState<Basket>(() => readSession('quick-basket', {}));
   const [address, setAddress] = useState<Address>(active?.address ?? emptyAddress);
   const [profile, setProfile] = useState(freshPreferences);
+  const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const [inviteDismissed, setInviteDismissed] = useState(() => {
+    try { return localStorage.getItem('datashadow-personalization-invite') === 'dismissed'; } catch { return false; }
+  });
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [saved, setSaved] = useState<SavedOrder[]>([]);
   const learningAllowed = useRef(false);
   const [model, setModel] = useState<Model>();
@@ -71,13 +83,13 @@ function App() {
   }, [log]);
   useEffect(() => {
     void load(true);
-    void readLocal<Preferences>('profile').then(async value => {
-      if (!value) return;
-      setProfile(value);
-      learningAllowed.current = value.enabled && value.learning;
-      if (learningAllowed.current) setModel(await readLocal<Model>('recommendation_model'));
-    }).catch(() => undefined);
-    void readLocal<SavedOrder[]>('orders').then(value => { if (value) setSaved(value); }).catch(() => undefined);
+    void Promise.all([readLocal<Preferences>('profile'), readLocal<SavedOrder[]>('orders')]).then(([value, orders]) => {
+      const restored = value?.enabled ? value : freshPreferences();
+      learningAllowed.current = restored.enabled && restored.learning;
+      setProfile(restored);
+      if (orders) setSaved(orders);
+    }).catch(() => setMessage('Your saved choices could not be loaded. Private shopping is active.'))
+      .finally(() => setPreferencesReady(true));
     const update = () => { setOnline(navigator.onLine); if (navigator.onLine) void load(true); };
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
@@ -90,21 +102,48 @@ function App() {
     setActive(order);
     if (!writeSession('active-quick-order', order)) setMessage('This browser could not save recovery data. Keep this tab open.');
   }
-  function setPreferences(value: Preferences) {
+  async function setPreferences(value: Preferences) {
+    if (!value.enabled) value = freshPreferences();
     learningAllowed.current = value.enabled && value.learning;
     setProfile(value);
     setDelta(undefined);
-    if (value.enabled) void writeLocal('profile', value).catch(() => setMessage('Browser storage is unavailable.'));
-    else {
-      void writeLocal('profile', undefined).catch(() => undefined);
+    if (!value.learning) {
       setModel(undefined);
+      setGrant(undefined);
+      writeSession('quick-learning-grant', undefined);
+    }
+    try {
+      await writeLocal('profile', value.enabled ? value : undefined);
+      return true;
+    } catch {
+      setMessage('Your choices could not be saved on this device. Please try again.');
+      return false;
     }
   }
+
+  async function clearSavedOrders() {
+    try {
+      await writeLocal('orders', undefined);
+      setSaved([]);
+      return true;
+    } catch {
+      setMessage('Saved orders could not be cleared. Please try again.');
+      return false;
+    }
+  }
+
+  async function deleteProfile() {
+    const removed = await setPreferences(freshPreferences());
+    const ordersRemoved = await clearSavedOrders();
+    if (removed && ordersRemoved) setMessage('Your local profile has been deleted. Private shopping is active.');
+  }
   useEffect(() => {
-    if (!profile.enabled || !profile.learning || !online) return;
-    void publicData<Model>('recommendation_model', log, true).then(value => {
-      if (value && learningAllowed.current) setModel(value);
+    if (!profile.enabled || !profile.learning) return;
+    let canceled = false;
+    void publicData<Model>('recommendation_model', log, online).then(value => {
+      if (value && learningAllowed.current && !canceled) setModel(value);
     });
+    return () => { canceled = true; };
   }, [profile.enabled, profile.learning, online, log]);
 
   useEffect(() => {
@@ -114,6 +153,10 @@ function App() {
   }, []);
 
   function go(next: Page, preserveMessage = false) {
+    if (next !== 'home' && next !== 'categories') {
+      setQuery('');
+      setSearchFocused(false);
+    }
     window.history.pushState(null, '', `#${next}`);
     setPage(next);
     if (!preserveMessage) setMessage('');
@@ -122,11 +165,6 @@ function App() {
   function setArea(area: Area) {
     setAreaPin(area.pin);
     setChooseLocation(false);
-  }
-
-  function openLearning() {
-    go('privacy');
-    requestAnimationFrame(() => document.getElementById('federated-learning')?.scrollIntoView({ block: 'start' }));
   }
 
   const area = coverage?.areas.find(item => item.pin === areaPin);
@@ -139,8 +177,9 @@ function App() {
   const search = useMemo(() => searchProducts(index, query, {
     category, ingredient, maxPaise: price ? Math.round(Number(price) * 100) : undefined,
   }), [index, query, category, ingredient, price]);
-  const recommended = catalog ? recommend(catalog.products, profile, model?.weights ?? zero, stock) : [];
-  const popular = catalog?.products.filter(product => ['bananas', 'tomatoes', 'milk', 'ridge-chips', 'oats', 'orange-juice', 'body-wash', 'basmati'].includes(product.id)) ?? [];
+  const personal = catalog?.products.filter(item => ['period-pads', 'body-wash', 'vitamins'].includes(item.id)) ?? [];
+  const everyday = catalog?.products.filter(item => ['bananas', 'milk', 'ridge-chips', 'oats', 'basmati', 'surface-spray'].includes(item.id)) ?? [];
+  const recommended = catalog ? shopRecommendations(catalog.products, profile, model?.weights ?? zero, stock) : [];
   const searched = query.trim().length > 0 || Boolean(ingredient || price || category);
 
   function change(product: Product, amount: number) {
@@ -161,7 +200,18 @@ function App() {
     }
   }
 
-  function chooseCategory(next: Category) { setCategory(next); setQuery(''); go('categories'); }
+  function chooseCategory(next?: Category) {
+    setCategory(next); setQuery(''); setIngredient(''); setPrice(''); go('categories');
+  }
+
+  function scrollToSection(id: string) {
+    document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  }
+
+  function dismissInvite() {
+    setInviteDismissed(true);
+    try { localStorage.setItem('datashadow-personalization-invite', 'dismissed'); } catch { /* Keep it dismissed for this visit. */ }
+  }
   function setSearch(value: string) {
     setQuery(value);
     setCategory(undefined);
@@ -321,15 +371,16 @@ function App() {
     void perform(async () => {
       if (!profile.enabled || !profile.learning) return;
       const current = await publicData<Model>('recommendation_model', log, true);
-      if (current) { setModel(current); setDelta(undefined); }
-      else setMessage('Connect once to download a public model before training.');
+      if (current && learningAllowed.current) { setModel(current); setDelta(undefined); }
+      else if (learningAllowed.current) setMessage('Connect once to load shared suggestions before preparing a contribution.');
     });
   }
 
   function trainHere() {
-    if (!model) { setMessage('Load the shared model to start a round.'); return; }
+    if (!learningAllowed.current) return;
+    if (!model) { setMessage('Connect once to load shared suggestions before preparing a contribution.'); return; }
     const examples = localExamples(profile);
-    if (!examples.length) { setMessage('Choose a favourite category or add everyday products before training.'); return; }
+    if (!examples.length) { setMessage('Choose a favourite aisle or add everyday products before preparing a contribution.'); return; }
     if (logLocal('train', log)) setDelta(train(model.weights, examples));
   }
 
@@ -353,34 +404,49 @@ function App() {
       if (learningAllowed.current) setModel(response.data);
       void writeLocal('recommendation_model', response.data).catch(() => undefined);
       setDelta(undefined);
-      setMessage(response.data.lastCount && response.data.modelVersion !== model.modelVersion
-        ? 'The shared model advanced after averaging contributions.' : 'Update accepted. The round needs another contribution.');
+      setMessage('Thanks! Your contribution was accepted without sending your raw shopping history.');
     });
   }
 
-  const sharedModelLabel = model ? `Shared model v${model.modelVersion}` : 'Shared model is off';
+  const showRecent = searchFocused && profile.enabled && !query && profile.history.length > 0;
+  const openHow = () => {
+    go('about');
+    requestAnimationFrame(() => scrollToSection('how-it-works'));
+  };
   const productProps = { quantity: basket, stock, change,
     view: (item: Product) => { setDetail(item); } };
-  if (page === 'about') return <About shop={() => { setQuery(''); setCategory(undefined); go('home'); }} privacy={() => go('privacy')}/>;
+  if (page === 'about') return <About shop={() => { setQuery(''); setCategory(undefined); go('home');
+          requestAnimationFrame(() => document.querySelector('.recommendation-section')?.scrollIntoView({ block: 'start' })); }} privacy={() => go('privacy')}/>;
+  const showMobileBasket = count > 0 && (page === 'home' || page === 'categories');
   return <>
-    <a className="skip-link" href="#main">Skip to content</a>
-    <div className="demo-strip">THE DATASHADOW DEMO <span>·</span> Real products. Sample prices. Simulated delivery.</div>
+    <a className="skip-link" href="#main" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
     <header className="site-header">
       <div className="shell topbar">
-        <Brand home={() => go('about')}/>
+        <Brand home={() => { setCategory(undefined); setQuery(''); go('home'); }} label="DataShadow home"/>
         <button className="delivery-button" onClick={() => setChooseLocation(true)}>
           <span className="location-glyph"><Icon name="pin" size={20}/></span>
-          <span><strong>{area?.name ?? 'Delivery area'}</strong><small>{hub ? `Est. ${hub.eta.join('–')} min · Fictional service` : 'Choose your area'}</small></span><Icon name="chevron" size={17}/>
+          <span><strong>{area?.name ?? 'Delivery area'}</strong><small>{hub ? `Est. ${hub.eta.join('–')} min` : 'Choose your area'}</small></span><Icon name="chevron" size={17}/>
         </button>
-        <nav className="desktop-nav" aria-label="Main"><button onClick={() => go('about')}>About</button><button onClick={() => { setCategory(undefined); go('categories'); }}>Categories</button>
-          <button onClick={() => go('orders')}>Orders</button><button onClick={() => go('privacy')}><Icon name="shield" size={18}/> Privacy</button></nav>
-        <button className="primary cart-top" onClick={() => go('basket')}><Icon name="bag" size={18}/> <span>{count ? `${count} in basket` : 'Basket'}</span></button>
+        <nav className="desktop-nav" aria-label="Main"><button onClick={() => chooseCategory()}>Categories</button>
+          <button onClick={() => go('orders')}>Orders</button></nav>
+        <button className="header-settings icon-button" aria-label="Privacy settings" onClick={() => go('privacy')}><Icon name="sliders" size={21}/></button>
+        <button className="primary cart-top" aria-label={count ? `Basket, ${count} ${count === 1 ? 'item' : 'items'}` : 'Basket'} onClick={() => go('basket')}><Icon name="bag" size={18}/>
+          <span className="cart-label">Basket</span>{count > 0 && <span className="cart-count">{count}</span>}</button>
       </div>
-      <div className="shell search-wrap"><form className="searchbar" onSubmit={event => { event.preventDefault(); rememberSearch(); }}>
-        <Icon name="search" size={22}/><input aria-label="Search products" placeholder="Search anything. Privately." value={query} onChange={event => setSearch(event.target.value)}/>
-        {query && <button type="button" className="icon-button" aria-label="Clear search" onClick={() => setSearch('')}><Icon name="close" size={17}/></button>}
-        <span><Icon name="shield" size={15}/> On-device search</span></form>
-        <button className="secondary filter-button" aria-expanded={filters} onClick={() => {
+      <div className="shell search-wrap">
+        <div className="search-box" onFocus={() => setSearchFocused(true)} onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSearchFocused(false);
+        }}>
+          <form className="searchbar" onSubmit={event => { event.preventDefault(); rememberSearch(); }}
+            onKeyDown={event => { if (event.key === 'Escape') setSearchFocused(false); }}>
+            <Icon name="search" size={21}/><input aria-label="Search products" placeholder="Search anything. Privately." value={query} onChange={event => setSearch(event.target.value)}/>
+            {query && <button type="button" className="icon-button" aria-label="Clear search" onClick={() => setSearch('')}><Icon name="close" size={17}/></button>}
+            <span>On-device search</span>
+          </form>
+          {showRecent && <div className="recent-searches"><strong>Recent searches</strong>
+            {profile.history.slice(0, 5).map(term => <button key={term} onClick={() => { setSearch(term); setSearchFocused(false); }}><Icon name="clock" size={16}/>{term}</button>)}</div>}
+        </div>
+        <button className="secondary filter-button" aria-label="Filters" aria-expanded={filters} onClick={() => {
           setFilters(!filters);
           if (page !== 'home' && page !== 'categories') go('categories');
         }}><Icon name="sliders" size={18}/> <span>Filters</span></button>
@@ -390,41 +456,45 @@ function App() {
         <button className="text-button" onClick={() => { setIngredient(''); setPrice(''); setCategory(undefined); }}>Clear filters</button></div>}
     </header>
 
-    <main className={`shell main ${['home','categories'].includes(page) ? '' : 'narrow'}`} id="main">
+    <main className={`shell main ${['home','categories'].includes(page) ? '' : 'narrow'}`} id="main" tabIndex={-1}>
       {!online && <div className="notice offline" role="status"><Icon name="wifi"/> Offline · Browse saved products and prepare your basket. Checkout waits for a connection.</div>}
       {message && <div className="notice feedback" role="status"><span>{message}</span>
         <button className="icon-button" aria-label="Dismiss message" onClick={() => setMessage('')}><Icon name="close" size={16}/></button></div>}
-      {page === 'home' && !searched && <>
-        <section className="hero shop-hero">
-          <img className="shop-hero-photo" src="/products/grocery-hero.webp" alt="Fresh groceries in a canvas tote"/>
-          <div className="hero-copy"><p className="eyebrow">YOUR EVERYDAY, BETTER.</p><h1>A full basket.<br/>A smaller footprint.</h1>
-            <p>All the essentials. Only the data that’s essential.</p><button className="hero-cta" onClick={() => { setCategory(undefined); go('categories'); }}>Shop the essentials</button></div>
-        </section>
-        <button className="about-banner" onClick={() => go('about')}><Icon name="shield" size={22}/><span><strong>Your purchases. Your business.</strong><small>Meet DataShadow. See why we built a more private way to shop.</small></span><span className="banner-link">About us</span></button>
-      </>}
+      {page === 'home' && !searched && <PersonalCampaign personal={() => scrollToSection('personal-essentials')}
+        everyday={() => scrollToSection('everyday-essentials')}/>}
       {(page === 'home' || page === 'categories') && <>
         {!query && <section className="section"><Heading title="Shop by category" action={category
           ? <button className="text-button" onClick={() => setCategory(undefined)}>All products</button>
-          : <button className="text-button" onClick={openLearning}>Recommendations</button>}/>
+          : undefined}/>
           <CategoryRail choose={chooseCategory} current={category}/></section>}
         {loading && <p className="empty">Loading the public catalogue…</p>}
         {!loading && !catalog && <div className="empty"><h2>Catalogue unavailable</h2><p>Connect once to save the public catalogue to this device.</p>
           <button className="secondary" disabled={!online} onClick={() => void load(true)}>Try again</button></div>}
         {catalog && (searched || page === 'categories') && <section className="section">
           <Heading title={query.trim() ? 'Search results' : categories.find(([key]) => key === category)?.[1] ?? 'All products'}
-            subtitle={`${search.length} ${search.length === 1 ? 'product' : 'products'} · Filtered on this device`}/>
+            subtitle={`${search.length} ${search.length === 1 ? 'product' : 'products'}`}/>
           {search.length ? <Products items={search} {...productProps}/> : <div className="empty"><h2>No matches</h2><p>Try a different search or clear filters.</p></div>}</section>}
         {catalog && page === 'home' && !searched && <>
-          <section className="section"><Heading title="Everyday essentials" action={<button className="text-button" onClick={() => go('categories')}>See all</button>}/>
-            <Products items={popular.slice(0, 6)} {...productProps}/></section>
-          <section className="section"><Heading title={profile.enabled ? 'Recommended for you' : 'Popular products'}
-            subtitle={profile.enabled ? `Ranked on this device from eligible purchases and favourites. ${sharedModelLabel}.` : 'Turn on recommendations to learn from eligible purchases on this device.'}
-            action={<button className="text-button" onClick={openLearning}>Recommendation settings</button>}/>
-            <Products items={(profile.enabled ? recommended : recommended.filter(product => !popular.slice(0, 6).includes(product))).slice(0, 6)} {...productProps}/></section>
-          {profile.enabled && profile.retainedOrders && saved.length > 0 && <section className="section">
-            <Heading title="Previously purchased" subtitle="From your saved orders on this device."/>
-            <Products items={catalog.products.filter(product => allowedPreference(product, profile)
-              && saved.some(order => order.basket[product.id])).slice(0, 6)} {...productProps}/></section>}
+          <section className="section" id="personal-essentials">
+            <Heading title="Personal care & wellness" action={<button className="text-button" onClick={() => chooseCategory('care')}>Shop personal care <Icon name="arrow" size={16}/></button>}/>
+            <Products items={personal} {...productProps}/>
+          </section>
+          <section className="section" id="everyday-essentials">
+            <Heading title="Everyday essentials" action={<button className="text-button" onClick={() => chooseCategory()}>View catalogue <Icon name="arrow" size={16}/></button>}/>
+            <Products items={everyday} {...productProps}/>
+          </section>
+          <section className="section recommendation-section" aria-label={profile.enabled ? 'Picked for you' : 'Everyday favourites'}>
+            <Heading title={profile.enabled ? 'Picked for you' : 'Everyday favourites'}
+              subtitle={profile.enabled ? 'Suggestions based on what you like.' : undefined}
+              action={profile.enabled && <span className="on-device">On your device</span>}/>
+            {recommended.length ? <Products items={recommended.slice(0, 4)} {...productProps}/> : <p className="empty">No suggestions in stock right now. Try another aisle or delivery area.</p>}
+          </section>
+          {preferencesReady && !profile.enabled && !inviteDismissed && <aside className="personalization-invite">
+            <div><h2>Make shopping more yours.</h2><p>Get recommendations based on what you like, with your shopping history kept on this device.</p></div>
+            <div className="actions"><button className="secondary" onClick={() => { void setPreferences({ ...profile, enabled: true }); logLocal('recommend', log); }}>Enable personalization</button>
+              <button className="text-button" onClick={dismissInvite}>Not now</button></div>
+          </aside>}
+          <MoreCampaigns personal={() => chooseCategory('care')} everyday={() => scrollToSection('everyday-essentials')} about={openHow} catalogue={() => chooseCategory()}/>
         </>}
         {catalog && (!online || catalog.expiresAt <= Date.now()) && <p className="muted small">Saved stock and prices are estimates. The warehouse confirms both when you reserve.</p>}
       </>}
@@ -432,9 +502,9 @@ function App() {
         {catalog && <BasketPanel basket={basket} catalog={catalog} stock={stock} preferences={profile} change={change}
           logOptimize={() => logLocal('basket', log)} apply={setBasket} next={() => { if (active?.reservation && !['delivered','expired','canceled'].includes(active.reservation.status)) { go('orders'); return; }
             if (active && !active.reservation) { go('review'); return; } setAddress({ ...address, pin: address.pin || areaPin }); go('delivery'); }}/>}</section>}
-      {page === 'delivery' && <section className="content"><Heading title="Delivery details" action={<button className="text-button" onClick={() => go('basket')}>Back to basket</button>}/>
+      {page === 'delivery' && <section className="content"><Heading title="Where should we deliver?" subtitle="Your delivery details are reviewed on this device before anything is shared." action={<button className="text-button" onClick={() => go('basket')}>Back to basket</button>}/>
         <AddressPanel coverage={coverage} address={address} area={area} updateAddress={setAddress} select={setArea}
-          onExtract={() => logLocal('extract', log)} review={prepareReview}/></section>}
+          online={online} onExtract={() => logLocal('extract', log)} review={prepareReview}/></section>}
       {page === 'review' && active && catalog && <section className="content">
         <ReviewPanel order={active} catalog={catalog} hub={coverage?.warehouses.find(hub => hub.id === active.warehouseId)}
           online={online} busy={busy} confirm={() => void startReservation()} edit={() => {
@@ -450,77 +520,56 @@ function App() {
       {page === 'orders' && <section className="content"><Heading title="Orders"/>
         {active?.reservation && catalog ? <OrderPanel order={active} catalog={catalog} busy={busy} online={online}
           startPayment={() => void pay()} submitDelivery={() => void deliver()} refresh={() => void perform(async () => { await verifyOrder(active); })}
-          advance={changeFulfilment} cancel={cancel}/> : <div className="empty"><Icon name="receipt" size={38}/><h2>{active ? 'Checkout in progress' : 'No active orders'}</h2>
+          advance={changeFulfilment} cancel={cancel} shop={() => { setCategory(undefined); setQuery(''); go('home'); }}/> : <div className="empty"><Icon name="receipt" size={38}/><h2>{active ? 'Checkout in progress' : 'No active orders'}</h2>
           <button className="secondary" onClick={() => go(active ? 'review' : 'home')}>{active ? 'Return to checkout' : 'Back to shop'}</button></div>}
         {saved.length > 0 && <section className="card saved"><h3>Saved on this device</h3><ul className="plain-list">{saved.map(order => <li key={order.requestId}>
           <span>{order.orderRef.slice(0, 8).toUpperCase()} · Delivered</span><strong>{money(order.totalPaise)}</strong></li>)}</ul></section>}
       </section>}
-      {page === 'orders' && active?.reservation?.status === 'delivered' && <section className="card saved">
-        <Heading title="Recommendations after this order" subtitle={profile.enabled
-          ? `This order updated eligible category preferences on this device. ${sharedModelLabel}.`
-          : 'Enable recommendations to use future purchases on this device.'}
-          action={<button className="text-button" onClick={openLearning}>Recommendation settings</button>}/>
-      </section>}
-      {page === 'privacy' && <section className="content stack"><Heading title="Privacy centre" subtitle="Manage what this browser keeps and what the services receive."/>
-        <div className="privacy-grid"><section className="card stack"><Heading title="Your device"/>
-          <label className="check"><input type="checkbox" checked={profile.enabled} onChange={e => setPreferences(e.target.checked ? { ...freshPreferences(), enabled: true } : freshPreferences())}/> Personalized shopping on this device</label>
-          <p>{profile.enabled ? 'This browser can remember your preferences. Anyone with access to this browser profile may see saved data.' :
-            'Private session is active. Preferences and behavioural history are not retained.'}</p>
-          {profile.enabled && <label className="check"><input type="checkbox" checked={profile.retainedOrders}
-            onChange={e => setPreferences({ ...profile, retainedOrders: e.target.checked })}/> Keep completed order history</label>}
-          <div className="actions">
-            <button className="secondary" onClick={() => setPreferences({ ...profile, history: [] })}>Clear searches</button>
-            <button className="secondary" onClick={() => setPreferences({ ...profile, favorites: [], affinity: {} })}>Reset recommendations</button>
-            <button className="secondary" onClick={() => { setSaved([]); void writeLocal('orders', undefined); }}>Clear completed orders</button>
-            <button className="secondary" onClick={() => { setPreferences(freshPreferences()); setSaved([]); void writeLocal('orders', undefined); }}>Delete local profile</button>
-          </div>
-          <small>Active recovery credentials stay in this tab until it closes or the checkout is canceled. Keep the tab open while completing your order.</small>
-        </section>
-        <section className="card stack"><Heading title="Personalization"/>
-          {profile.enabled ? <><p>Choose your favourite categories.</p><div className="chips">
-            {categories.filter(([key]) => !['care', 'wellness'].includes(key)).map(([key, name]) =>
-              <button className={profile.favorites.includes(key) ? 'selected' : ''} key={key} onClick={() => {
-                setPreferences({ ...profile, favorites: profile.favorites.includes(key)
-                  ? profile.favorites.filter(item => item !== key) : [...profile.favorites, key] });
-                logLocal('recommend', log);
-              }}>{name}</button>)}</div>
-            <details><summary>Exclude categories from learning</summary><div className="chips">
+      {page === 'privacy' && <PrivacySettings dark={theme === 'dark'} changeTheme={dark => { const next = dark ? 'dark' : 'light'; applyTheme(next); setTheme(next); }} profile={profile} ready={preferencesReady} orders={saved}
+        update={value => { setPreferences(value); logLocal('recommend', log); }}
+        clearHistory={() => { void setPreferences({ ...profile, history: [] }).then(saved => { if (saved) setMessage('Your saved search history has been cleared.'); }); }}
+        reset={() => { void setPreferences({ ...profile, favorites: [], affinity: {}, history: [] }).then(saved => { if (saved) setMessage('Your suggestions have been reset. Choose a favourite aisle to start again.'); }); }}
+        clearOrders={() => { void clearSavedOrders().then(cleared => { if (cleared) setMessage('Your saved completed orders have been cleared.'); }); }}
+        deleteProfile={() => { void deleteProfile(); }}
+        busy={busy} online={online} hasExamples={Boolean(localExamples(profile).length)} modelReady={Boolean(model)} prepared={Boolean(delta)}
+        shared={Boolean(model && sharedRound === model.roundId)} prepare={trainHere} contribute={contribute}
+        shop={() => { setQuery(''); setCategory(undefined); go('home');
+          requestAnimationFrame(() => document.querySelector('.recommendation-section')?.scrollIntoView({ block: 'start' })); }}
+        inspector={<PrivacyInspector events={events} online={online} cache={catalog ? catalog.expiresAt > Date.now() ? 'Public catalogue cached' : 'Saved catalogue is stale' : 'Catalogue unavailable'}>
+          <section className="advanced-learning"><h3>Recommendation engine</h3>
+            <dl className="inspector-facts"><div><dt>Local personalization</dt><dd>{profile.enabled ? 'Enabled' : 'Disabled'}</dd></div>
+              <div><dt>Federated participation</dt><dd>{profile.enabled && profile.learning ? 'Opted in' : 'Disabled'}</dd></div>
+              <div><dt>Shared model</dt><dd>{model ? `Version ${model.modelVersion}` : 'Not loaded'}</dd></div>
+              {model && <><div><dt>Training round</dt><dd><code>{model.roundId}</code></dd></div>
+                <div><dt>Contributions</dt><dd>{model.count} / {model.minimum} needed to aggregate</dd></div>
+                <div><dt>Last aggregation</dt><dd>{model.lastCount} contributions</dd></div>
+                <div><dt>Round expires</dt><dd>{new Date(model.expiresAt).toLocaleString()}</dd></div></>}
+            </dl>
+            <p>Local training produces a bounded numerical update. The learning service averages accepted updates when the round reaches its minimum contribution count.</p>
+            <button className="secondary" disabled={!online || busy || !profile.enabled || !profile.learning} onClick={refreshModel}>Refresh shared model</button>
+            {delta && <div className="update-inspection"><h4>Prepared model update</h4><p>{delta.length} values · magnitude {Math.hypot(...delta).toFixed(3)}</p>
+              <code>[{delta.map(n => n.toFixed(3)).join(', ')}]</code></div>}
+            {profile.enabled && <details className="advanced-exclusions"><summary>Categories excluded from learning</summary>
+              <p>Personal care, wellness, and sensitive products are always excluded.</p><div className="chips">
               {categories.filter(([key]) => !['care', 'wellness'].includes(key)).map(([key, name]) =>
-                <button className={profile.exclude.includes(key) ? 'selected' : ''} key={key} onClick={() => {
-                  const excluded = profile.exclude.includes(key);
-                  setPreferences({ ...profile, exclude: excluded ? profile.exclude.filter(item => item !== key) : [...profile.exclude, key],
-                    ...(excluded ? {} : { affinity: { ...profile.affinity, [key]: 0 },
-                      favorites: profile.favorites.filter(item => item !== key), history: [] }) });
-                }}>{name}</button>)}</div></details>
-            <small>Personal care and wellness activity stays out of behavioural learning.</small>
-            {profile.history.length > 0 && <small>Saved searches on this device · {profile.history.length}</small>}</> :
-            <p>Enable a local profile to choose favourite aisles and keep recommendations across visits.</p>}
-        </section></div>
-        <section id="federated-learning" className="card stack"><Heading title="Recommendations & federated learning" subtitle="See which model is downloaded and how purchases affect your recommendations."/>
-          <span className="badge">{profile.enabled ? 'On-device recommendations active' : 'On-device recommendations off'}</span>
-          {!profile.enabled && <button className="secondary" onClick={() => setPreferences({ ...freshPreferences(), enabled: true })}>Enable on-device recommendations</button>}
-          {profile.enabled && <p>Eligible categories in a completed order get a local boost. Downloading the shared model adds broad category signals. Sharing your own update is a separate choice.</p>}
-          <label className="check"><input type="checkbox" disabled={!profile.enabled} checked={profile.learning} onChange={event => {
-            setPreferences({ ...profile, learning: event.target.checked });
-            if (!event.target.checked) setModel(undefined);
-          }}/> Participate in shared recommendations</label>
-          <p>Only a bounded numerical update is shared. Updates can still reveal information about training data.</p>
-          {profile.learning && <><div className="actions"><button className="secondary" disabled={!online || busy} onClick={refreshModel}>Load shared model</button>
-            <button className="secondary" disabled={busy || !model} onClick={trainHere}>Train on this device</button></div>
-            {model && <span className="badge">Model v{model.modelVersion} · {model.count}/{model.minimum} contributions this round</span>}
-            {delta && <div className="notice"><div><strong>Update ready · {delta.length} numbers</strong><p>Magnitude {Math.hypot(...delta).toFixed(3)}. Review this update before sharing.</p>
-              <code>[{delta.map(n => n.toFixed(3)).join(', ')}]</code></div><button className="primary" disabled={busy || !online || sharedRound === model?.roundId} onClick={contribute}>Share this update</button></div>}</>}
-        </section>
-        <PrivacyInspector events={events} online={online} cache={catalog ? catalog.expiresAt > Date.now() ? 'Public catalogue cached' : 'Saved catalogue is stale' : 'Catalogue unavailable'}/>
-      </section>}
+                <button key={key} aria-pressed={profile.exclude.includes(key)} className={profile.exclude.includes(key) ? 'selected' : ''}
+                  onClick={() => { const excluded = profile.exclude.includes(key);
+                    setPreferences({ ...profile, exclude: excluded ? profile.exclude.filter(item => item !== key) : [...profile.exclude, key],
+                      ...(excluded ? {} : { affinity: { ...profile.affinity, [key]: 0 }, favorites: profile.favorites.filter(item => item !== key), history: [] }) });
+                  }}>{name}</button>)}</div></details>}
+          </section>
+        </PrivacyInspector>}/>}
     </main>
 
     <footer className="shell shop-footer"><span>DataShadow · A buildathon demo</span><button className="text-button" onClick={() => go('about')}>About DataShadow</button><span>Product brands are shown for demonstration.</span></footer>
+    {showMobileBasket && <div className="mobile-basket"><button className="primary" onClick={() => go('basket')}>
+      <Icon name="bag" size={17}/> View basket <span>{count} {count === 1 ? 'item' : 'items'}</span></button></div>}
     <nav className="mobile-nav" aria-label="Mobile navigation">
-      {([['home','home','Home'], ['categories','grid','Categories'], ['basket','bag',count ? `Basket (${count})` : 'Basket'],
-        ['orders','receipt','Orders'], ['privacy','shield','Privacy']] as const).map(([path, icon, label]) =>
+      {([['home','home','Home'], ['categories','grid','Categories'],
+        ['orders','receipt','Orders'], ['privacy','sliders','Privacy']] as const).map(([path, icon, label]) =>
         <button key={path} aria-current={path === page ? 'page' : undefined} onClick={() => {
           if (path === 'home' || path === 'categories') { setQuery(''); setCategory(undefined); }
+          if (path === 'home') { setIngredient(''); setPrice(''); }
           go(path);
         }}><Icon name={icon} size={20}/><span>{label}</span></button>)}
     </nav>
@@ -533,7 +582,6 @@ function App() {
     {detail && <Modal title={detail.name} close={() => setDetail(undefined)}>
       <div className="detail-picture"><ProductImage image={detail.image}/></div>
       <p>{detail.brand} · {detail.size}</p><p className="muted">Attributes · {detail.tags.join(', ')}</p>
-      {detail.sensitive && <p className="notice">Discreet packaging in this fictional demo. Physical labels may still be visible.</p>}
       <div className="inline detail-price"><strong>{money(detail.pricePaise)}</strong><span className="muted">{money(Math.round(detail.pricePaise / detail.units * (detail.measure === 'g' || detail.measure === 'ml' ? 100 : 1)))} per {['g', 'ml'].includes(detail.measure) ? '100 ' : ''}{detail.measure}</span>
         <Quantity label={detail.name} limit={Math.min(20, stock[detail.id] ?? 0)} count={basket[detail.id] ?? 0} change={value => change(detail, value)}/></div>
     </Modal>}

@@ -38,7 +38,7 @@ Open [DataShadow on localhost](http://127.0.0.1:5195/). Stop any prior app on po
 1. Add products to the basket and optionally compare alternatives against a device-local budget.
 2. Use the fictional delivery note, inspect the proposed address, and review what each service receives.
 3. Reserve stock, authorize simulated payment, then confirm the courier address. Keep **Orders** open to watch packing, collection, dispatch and delivery in about 40 seconds.
-4. Open **Recommendations** from Home or a delivered order. Enable on-device recommendations to use eligible purchases. Opt into the shared model to download it. Review and approve any contribution separately.
+4. Open **Privacy** for **Your shopping. Your rules.** Turn on **Personalize my shopping** to get **Picked for you** suggestions on this device. **Help improve recommendations** is a separate, optional choice, off by default. Prepare a contribution locally and approve sharing separately. Expand **Advanced Privacy Inspector** to inspect the real model, numerical update, aggregation state, and disclosure receipts. Manage searches, recommendation resets, saved orders, and profile deletion in the settings list.
 
 ## Mobile and selective disclosure
 

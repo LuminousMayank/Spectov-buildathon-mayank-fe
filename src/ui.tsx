@@ -21,6 +21,7 @@ const icons = {
   box: 'M3 7 12 3l9 4v10l-9 4-9-4V7Zm0 0 9 5 9-5m-9 5v9',
   leaf: 'M20 4c-8-1-15 3-15 10a5 5 0 0 0 5 5c7 0 11-7 10-15ZM4 21l10-10',
   sliders: 'M4 7h16M4 17h16M9 4v6m6 4v6',
+  trash: 'M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6',
   wifi: 'M2 9a16 16 0 0 1 20 0M5 13a11 11 0 0 1 14 0M9 17a5 5 0 0 1 6 0m-3 4h.01',
 };
 export function Icon({ name, size = 20 }: { name: keyof typeof icons; size?: number }) {
@@ -34,7 +35,7 @@ export function ProductImage({ image, className }: { image: string; className?: 
 }
 export function CategoryRail({ choose, current }: { current?: Category; choose: (category: Category) => void }) {
   return <div className="category-rail">{categories.map(([key, name, image]) =>
-    <button className={current === key ? 'category selected' : 'category'} key={key} onClick={() => choose(key)}>
+    <button className={current === key ? 'category selected' : 'category'} key={key} aria-pressed={current === key} onClick={() => choose(key)}>
       <span className="category-image" ><ProductImage image={image}/></span><span>{name}</span>
     </button>)}</div>;
 }

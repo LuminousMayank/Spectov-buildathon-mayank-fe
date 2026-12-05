@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import type { Product } from '../fixtures/catalog.ts';
 import type { Event } from './api.ts';
 import { fieldsFor, origins } from './api.ts';
 import type { ActiveOrder } from './checkout.ts';
 import { progress } from './checkout.ts';
+import { dataRules } from './shared/execution-policy.ts';
 import type { Address, Area, Basket, Catalog, Coverage, Preferences } from './local.ts';
-import { distanceKm, exampleNote, extractDelivery, optimizeBasket, totalFor } from './local.ts';
+import { distanceKm, eligibleWarehouses, exampleNote, extractDelivery, optimizeBasket, totalFor } from './local.ts';
 import { Heading, Icon, money, ProductImage, Quantity } from './ui.tsx';
 
 export function BasketPanel({ basket, catalog, stock, preferences, change, logOptimize, apply, next }: {
@@ -32,8 +33,9 @@ export function BasketPanel({ basket, catalog, stock, preferences, change, logOp
       <Quantity count={basket[product.id]} limit={Math.min(stock[product.id] ?? 0, 20)}
         change={value => { setRan(false); change(product, value); }} label={product.name}/>
     </div>)}</div>
-    <form className="card budget" onSubmit={optimize}>
-      <Heading title="Shop within your budget" subtitle="Compare equivalent packs on this device."/>
+    <details className="card budget"><summary>Shopping on a budget?</summary>
+    <form className="stack" onSubmit={optimize}>
+      <p>Find suitable alternatives within your budget.</p>
       <div className="inline"><label>Budget in ₹<input type="number" min="1" max="99999" required value={budget}
         onChange={event => { setBudget(event.target.value); setRan(false); }}/></label><button className="secondary">Find savings</button></div>
       <label className="check"><input type="checkbox" checked={noSubstitution} onChange={event => {
@@ -50,7 +52,7 @@ export function BasketPanel({ basket, catalog, stock, preferences, change, logOp
           }}>Use this basket</button></>}
       </> : proposal?.cheapest ? `The lowest total with these quantities is ${money(proposal.cheapest.total)}.` :
         'No available basket meets these product and quantity choices.'}</div>}
-    </form>
+    </form></details>
     <div className="card totals">
       <div><span>Items</span><strong>{money(total - catalog.feePaise)}</strong></div>
       <div><span>Delivery fee</span><strong>{money(catalog.feePaise)}</strong></div>
@@ -60,13 +62,18 @@ export function BasketPanel({ basket, catalog, stock, preferences, change, logOp
   </div>;
 }
 
-export function AddressPanel({ coverage, address, area, updateAddress, select, onExtract, review }: {
+export function AddressPanel({ coverage, address, area, updateAddress, select, online, onExtract, review }: {
   coverage: Coverage | undefined; address: Address; area: Area | undefined; updateAddress: (value: Address) => void;
-  select: (area: Area) => void; onExtract: () => void; review: () => void;
+  select: (area: Area) => void; online: boolean; onExtract: () => void; review: () => void;
 }) {
   const [note, setNote] = useState('');
   const [extraction, setExtraction] = useState<ReturnType<typeof extractDelivery>>();
   const [location, setLocation] = useState('');
+  const destination = coverage?.areas.find(item => item.pin === address.pin);
+  const availability = !/^[1-9]\d{5}$/.test(address.pin) ? 'Enter a six-digit PIN to check delivery.'
+    : !coverage ? (online ? 'Delivery areas are currently unavailable.' : 'Connect to check delivery for this PIN.')
+      : destination && eligibleWarehouses(coverage, destination).length ? `Delivery available in ${destination.name}.`
+        : 'Delivery is not available for this PIN.';
   function parse() {
     const result = extractDelivery(note);
     setExtraction(result);
@@ -76,7 +83,7 @@ export function AddressPanel({ coverage, address, area, updateAddress, select, o
   }
   return <div className="stack">
     <section className="card stack">
-      <Heading title="Delivery area" subtitle="Warehouse distance is calculated on this device."/>
+      <Heading title="Delivery area"/>
       <label>Area <select value={area?.pin ?? ''} onChange={event => {
         const selected = coverage?.areas.find(item => item.pin === event.target.value);
         if (selected) { select(selected); updateAddress({ ...address, pin: selected.pin }); }
@@ -93,7 +100,7 @@ export function AddressPanel({ coverage, address, area, updateAddress, select, o
       }}>Use my location to suggest an area</button>{location && <small role="status">{location}</small>}
     </section>
     <section className="card stack">
-      <Heading title="Destination" subtitle="Use fictional information for this demo."/>
+      <Heading title="Delivery address" subtitle="Use a sample address for this demo."/>
       <details className="disclosure"><summary>Extract an address from a note</summary>
         <label>Delivery note<textarea value={note} onChange={event => setNote(event.target.value)} maxLength={1800}
           placeholder="Paste a note to extract street, city and PIN…"/></label>
@@ -106,56 +113,63 @@ export function AddressPanel({ coverage, address, area, updateAddress, select, o
         placeholder="42 Fictional Lantern Lane" /></label>
       <div className="fields"><label>City <input value={address.city} onChange={e => updateAddress({ ...address, city: e.target.value })} placeholder="Demo City"/></label>
         <label>PIN code <input value={address.pin} inputMode="numeric" maxLength={6} onChange={e => updateAddress({ ...address, pin: e.target.value })} placeholder="560034"/></label></div>
+      <p className="delivery-availability" role="status">{availability}</p>
       <button className="primary wide" onClick={review}>Review what’s shared</button>
     </section>
   </div>;
 }
 
+const localOnlyLabels = Object.entries({
+  deliveryNote: 'Original delivery note', search: 'Private searches', email: 'Email', phone: 'Phone',
+  preferences: 'Shopping preferences', budget: 'Private budget', coordinates: 'Device location',
+} satisfies Partial<Record<keyof typeof dataRules, string>>).filter(([key]) =>
+  dataRules[key as keyof typeof dataRules] === 'local_only').map(([, label]) => label);
+
 function FieldNames({ items }: { items: readonly string[] }) {
-  return <small className="contract-fields">{items.join(' · ')}</small>;
+  return <details className="contract-fields"><summary>Fields shared</summary><code>{items.join(' · ')}</code></details>;
 }
 export function ReviewPanel({ order, catalog, hub, busy, online, confirm, edit }: {
   order: ActiveOrder; catalog: Catalog; hub?: Coverage['warehouses'][number];
   busy: boolean; online: boolean; confirm: () => void; edit: () => void;
 }) {
   return <div className="stack">
-    <Heading title="Here’s what each service needs" subtitle="Review the destination and basket before placing your order."/>
+    <Heading title="Only share what's needed." subtitle="Each service receives the information required to complete its part of your order."/>
     <div className="review-grid">
-      <section className="card review"><Icon name="box"/><h3>Warehouse</h3><p>{hub?.name ?? order.warehouseId} dispatch hub</p>
+      <section className="card review"><Icon name="box"/><h3>Warehouse</h3><strong>What to pack</strong><p>{hub?.name ?? order.warehouseId} dispatch hub</p>
         <ul>{Object.entries(order.basket).map(([id, quantity]) => <li key={id}>{quantity} × {catalog.products.find(item => item.id === id)?.name ?? id}</li>)}</ul>
         <p>A packing reference is created by the warehouse.</p><FieldNames items={fieldsFor('reserve')}/></section>
-      <section className="card review"><Icon name="pin"/><h3>Delivery partner</h3><p>{order.address.addressLine}<br/>{order.address.city} {order.address.pin}</p>
+      <section className="card review"><Icon name="pin"/><h3>Delivery partner</h3><strong>Where to deliver</strong><p>{order.address.addressLine}<br/>{order.address.city} {order.address.pin}</p>
         <p>{hub?.pickup ?? order.warehouseId} and a shipment reference.</p><FieldNames items={fieldsFor('deliver')}/></section>
-      <section className="card review"><Icon name="card"/><h3>Payment provider</h3><p>Estimated {money(order.reviewedTotal)} in INR</p>
+      <section className="card review"><Icon name="card"/><h3>Payment provider</h3><strong>What to authorize</strong><p>Estimated {money(order.reviewedTotal)} in INR</p>
         <p>Payment uses a short-lived intent. This demonstration moves no money.</p><FieldNames items={fieldsFor('pay')}/></section>
     </div>
-    <div className="notice"><Icon name="shield"/><div><strong>Stays with you</strong><p>Searches, preferences, private budget, coordinates, and the original delivery note.</p></div></div>
+    <div className="notice stays-with-you"><div><strong>Stays with you</strong><p>{localOnlyLabels.join(' · ')}</p></div></div>
     <div className="actions"><button className="secondary" disabled={busy} onClick={edit}>Edit delivery</button>
-      <button className="primary" disabled={busy || !online} onClick={confirm}>{busy ? 'Reserving…' : 'Confirm & reserve'}</button></div>
+      <button className="primary" disabled={busy || !online} onClick={confirm}>{busy ? 'Reserving…' : 'Continue with order'}</button></div>
   </div>;
 }
 
-export function OrderPanel({ order, catalog, busy, online, startPayment, submitDelivery, refresh, cancel, advance }: {
+export function OrderPanel({ order, catalog, busy, online, startPayment, submitDelivery, refresh, cancel, advance, shop }: {
   order: ActiveOrder; catalog: Catalog; busy: boolean; online: boolean; startPayment: () => void;
-  submitDelivery: () => void; refresh: () => void; cancel: () => void; advance: (token: string) => void;
+  submitDelivery: () => void; refresh: () => void; cancel: () => void; shop: () => void; advance: (token: string) => void;
 }) {
   const [role, setRole] = useState('');
   const current = order.reservation!;
   const delivered = current.status === 'delivered';
   const addressComplete = order.courierAccepted || ['address_received', 'picked_up', 'out_for_delivery', 'delivered'].includes(current.status);
   const status = current.ready && current.status === 'address_received' ? 'Packed' : progress.find(([key]) => key === current.status)?.[1] ?? current.status;
-  const stages = ['Payment verified', 'Packed', 'Out for delivery', 'Delivered'];
-  const step = delivered ? 3 : current.status === 'out_for_delivery' ? 2 : current.ready ? 1 : current.state === 'paid' ? 0 : -1;
+  const stages = ['Order confirmed', 'Payment verified', 'Preparing order', 'Packed', 'Out for delivery', 'Delivered'];
+  const step = delivered ? 5 : current.status === 'out_for_delivery' ? 4 : current.ready ? 3 : addressComplete ? 2 : current.state === 'paid' ? 1 : 0;
   return <div className="stack">
     <div className="order-hero card"><span className="badge"><Icon name={delivered ? 'check' : 'box'} size={16}/> {status}</span>
-      <h2>{delivered ? 'Delivered' : current.state === 'reserved' ? 'Stock is reserved' : current.state === 'paid' ? 'Your order is in progress' : 'This reservation is closed'}</h2>
+      <h2>{delivered ? 'Delivered.' : current.state === 'reserved' ? 'Order confirmed' : current.state === 'paid' ? 'Your order is in progress' : 'This reservation is closed'}</h2>
       <p>Order {current.orderRef.slice(0, 8).toUpperCase()} · Fictional fulfilment</p>
       {addressComplete && !delivered && <p role="status">The demo runs automatically in about 40 seconds after the courier accepts the address.</p>}
-      {delivered && <p role="status">Services clear temporary fulfilment details after delivery. The browser keeps this receipt for the session.</p>}
-      {current.state === 'paid' && <ol className="timeline">{stages.map((stage, index) => <li key={stage} className={index <= step ? 'done' : ''}>
+      {delivered && <p role="status">Your order was completed with only the information each service needed. Your delivery address has been removed from this order view.</p>}
+      {['reserved', 'paid'].includes(current.state) && <ol className="timeline">{stages.map((stage, index) => <li key={stage} className={index <= step ? 'done' : ''}>
         <span>{index <= step ? <Icon name="check" size={15}/> : index + 1}</span>{stage}</li>)}</ol>}
     </div>
-    <div className="order-grid"><section className="card"><h3>Basket</h3><ul className="plain-list">{current.items.map(line => <li key={line.productId}>
+    <div className="order-grid" id="order-summary"><section className="card"><h3>Basket</h3><ul className="plain-list">{current.items.map(line => <li key={line.productId}>
       {line.quantity} × {catalog.products.find(product => product.id === line.productId)?.name ?? line.productId}
       <strong>{money(line.quantity * line.unitPricePaise)}</strong></li>)}</ul>
       <div className="plain-list"><div>Delivery <strong>{money(current.feePaise)}</strong></div><div>Total <strong>{money(current.totalPaise)}</strong></div></div>
@@ -163,14 +177,16 @@ export function OrderPanel({ order, catalog, busy, online, startPayment, submitD
     <section className="card"><h3>Delivery</h3><p>{order.address.addressLine ? <>{order.address.addressLine}<br/>{order.address.city} {order.address.pin}</>
       : 'Destination removed from this order view.'}</p><h3>Payment</h3>
       <p>{current.paymentRef ? 'Verified simulated payment' : 'Awaiting simulated payment'}</p></section></div>
-    {current.state === 'reserved' && <div className="card stack">
+    {current.state === 'reserved' && <div className="card stack"><Heading title="Simulated payment" subtitle="The payment service receives the amount and authorization details. Your itemized basket stays out of the payment request."/>
       {current.totalPaise !== order.reviewedTotal && <p className="notice">The warehouse confirmed a new total. Review it above before authorizing.</p>}
       <button className="primary wide" disabled={!online || busy || !current.payment} onClick={startPayment}>Authorize simulated payment · {money(current.totalPaise)}</button>
       <button className="text-button" disabled={!online || busy} onClick={cancel}>Cancel reservation</button>
     </div>}
     {current.state === 'paid' && !addressComplete && <div className="card stack"><p>Confirm the address shown above to send it directly to the courier.</p>
       <button className="primary wide" disabled={!online || busy} onClick={submitDelivery}>Authorize delivery address</button></div>}
-    <div className="actions"><button className="secondary" disabled={!online || busy} onClick={refresh}>Refresh progress</button>
+    <div className="actions">{delivered ? <><button className="primary" onClick={shop}>Continue shopping</button>
+      <a className="secondary" href="#order-summary" onClick={event => { event.preventDefault(); document.getElementById('order-summary')?.scrollIntoView(); }}>View order</a></>
+      : <button className="secondary" disabled={!online || busy} onClick={refresh}>Refresh progress</button>}
       {['expired', 'canceled'].includes(current.state) && <button className="secondary" onClick={cancel}>Return to basket</button>}</div>
     {addressComplete && !delivered && <details className="card"><summary>Fictional fulfilment controls</summary>
       <p>These actions require the local demo role key.</p><label>Demo role key<input type="password" value={role} onChange={event => setRole(event.target.value)} autoComplete="off"/></label>
@@ -178,14 +194,16 @@ export function OrderPanel({ order, catalog, busy, online, startPayment, submitD
         {!current.ready ? 'Mark packed' : current.status === 'address_received' ? 'Mark collected' : current.status === 'picked_up' ? 'Set out for delivery' : 'Complete fictional delivery'}
       </button>
     </details>}
-    <details className="card"><summary>Disclosure receipts</summary>{order.receipts.length ? <ul className="receipt-list">
+    <details className="card"><summary>See what was shared</summary>{order.receipts.length ? <ul className="receipt-list">
       {order.receipts.map(receipt => <li key={receipt.id}><strong>{receipt.label}</strong><code>{receipt.id}</code></li>)}
     </ul> : <p>No receipt for this step.</p>}</details>
   </div>;
 }
 
-export function PrivacyInspector({ events, online, cache }: { events: Event[]; online: boolean; cache: string }) {
-  return <details className="card inspector"><summary><Icon name="shield" size={17}/> Privacy inspector</summary>
+export function PrivacyInspector({ events, online, cache, children }: { events: Event[]; online: boolean; cache: string; children?: ReactNode }) {
+  return <details className="inspector advanced-inspector"><summary><span><Icon name="shield" size={19}/> Advanced privacy inspector<small>See how DataShadow processes information and communicates with services.</small></span><Icon name="chevron" size={18}/></summary>
+    <div className="inspector-content">{children}
+    <h3>Operation log</h3>
     <p>Recorded DataShadow operations. Use the browser Network panel to inspect traffic independently.</p>
     <div className="badge">{online ? 'Browser online' : 'Browser offline'} · {cache}</div>
     {!events.length ? <p>No operations yet.</p> : <ol className="event-list">{events.map((event, index) => <li key={index}>
@@ -195,6 +213,6 @@ export function PrivacyInspector({ events, online, cache }: { events: Event[]; o
       {event.approved && <small>Allowed: {event.approved.join(', ') || 'none'}</small>}
       {event.fields && <small>Dispatched field names: {event.fields.join(', ') || 'none'}</small>}
       {event.receipt && <code>{event.receipt}</code>}
-    </li>)}</ol>}
+    </li>)}</ol>}</div>
   </details>;
 }
